@@ -1,0 +1,68 @@
+name: Test .NET Reactor Run
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-run:
+    name: ${{ matrix.os }} / ${{ matrix.version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-15, macos-15-intel]
+        version: [automatic, '7.7.5.0']
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install .NET Reactor
+        if: matrix.version != 'automatic'
+        uses: eziriz/dotnet-reactor-install-action@v1
+        with:
+          version: ${{ matrix.version }}
+
+      - name: Record the installed location
+        if: matrix.version != 'automatic'
+        shell: bash
+        run: echo "INSTALLED_ROOT=${DOTNETREACTORROOT:?}" >> "$GITHUB_ENV"
+
+      - name: Start .NET Reactor
+        uses: ./
+        with:
+          additional_arguments: '-help'
+
+      - name: Verify installation directory, executable and architecture
+        shell: bash
+        run: |
+          test -n "$DOTNETREACTORROOT"
+          if [[ -n "$INSTALLED_ROOT" ]]; then
+            test "$DOTNETREACTORROOT" = "$INSTALLED_ROOT"
+          else
+            temp_root="$(cd "$RUNNER_TEMP" && pwd)"
+            [[ "$DOTNETREACTORROOT" == "$temp_root/"* ]]
+            test ! -e "$DOTNETREACTORROOT/../dotNetReactor.zip"
+            test ! -e dotNetReactor.zip
+          fi
+
+          exe="$DOTNETREACTORROOT/dotNET_Reactor"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            exe="$exe.Console.exe"
+          fi
+          test -s "$exe"
+          test -x "$exe"
+
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Windows-X64) file -b "$exe" | grep 'x86-64' ;;
+            Linux-X64)   readelf -h "$exe" | grep 'X86-64' ;;
+            Linux-ARM64) readelf -h "$exe" | grep 'AArch64' ;;
+            macOS-X64)   lipo -archs "$exe" | grep -w x86_64 ;;
+            macOS-ARM64) lipo -archs "$exe" | grep -w arm64 ;;
+            *) echo "Unexpected platform: $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+          esac
