@@ -75,9 +75,7 @@ jobs:
           # GitHub exposes only the outcome. Record the execution step's Bash exit code for this test.
           : > "$RUNNER_TEMP/reactor-exit-code"
           cat > "$RUNNER_TEMP/record-reactor-exit.sh" <<'EOF'
-          if [[ "${REACTOR_ADDITIONAL_ARGUMENTS:-}" == "-licensed" ]]; then
-            trap 'echo "$?" > "$RUNNER_TEMP/reactor-exit-code"' EXIT
-          fi
+          trap 'echo "$?" > "$RUNNER_TEMP/reactor-exit-code"' EXIT
           EOF
 
       - name: Require a license in demo mode (expected failure)
@@ -86,9 +84,10 @@ jobs:
         uses: ./
         env:
           BASH_ENV: ${{ runner.temp }}/record-reactor-exit.sh
+          REACTOR_FLAGS: '-licensed'
         with:
           output_path: '${{ runner.temp }}/Protected.dll'
-          additional_arguments: '-licensed'
+          additional_arguments: ${{ matrix.version == 'automatic' && '$REACTOR_FLAGS' || '-licensed' }}
 
       - name: Verify exit code 101 and absence of protected output
         shell: bash
