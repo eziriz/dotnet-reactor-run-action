@@ -66,3 +66,40 @@ jobs:
             macOS-ARM64) lipo -archs "$exe" | grep -w arm64 ;;
             *) echo "Unexpected platform: $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
           esac
+
+      - name: Prepare to capture the exit code for -licensed
+        shell: bash
+        run: |
+          test ! -e "$RUNNER_TEMP/Protected.dll"
+
+          # GitHub exposes only the outcome. Record the execution step's Bash exit code for this test.
+          : > "$RUNNER_TEMP/reactor-exit-code"
+          cat > "$RUNNER_TEMP/record-reactor-exit.sh" <<'EOF'
+          if [[ "${REACTOR_ADDITIONAL_ARGUMENTS:-}" == "-licensed" ]]; then
+            trap 'echo "$?" > "$RUNNER_TEMP/reactor-exit-code"' EXIT
+          fi
+          EOF
+
+      - name: Require a license in demo mode (expected failure)
+        id: licensed
+        continue-on-error: true
+        uses: ./
+        env:
+          BASH_ENV: ${{ runner.temp }}/record-reactor-exit.sh
+        with:
+          output_path: '${{ runner.temp }}/Protected.dll'
+          additional_arguments: '-licensed'
+
+      - name: Verify exit code 101 and absence of protected output
+        shell: bash
+        run: |
+          code=$(cat "$RUNNER_TEMP/reactor-exit-code")
+          if [[ "${{ steps.licensed.outcome }}" != "failure" || "$code" != "101" ]]; then
+            echo "::error::Expected -licensed to fail with exit code 101, got ${code:-no recorded exit code}."
+            exit 1
+          fi
+          if [[ -e "$RUNNER_TEMP/Protected.dll" ]]; then
+            echo "::error::Reactor created an output file without a license."
+            exit 1
+          fi
+          echo "Verified exit code 101 and no protected output."
