@@ -31,14 +31,23 @@ runs:
           exe_name="dotNET_Reactor.Console.exe"
         fi
         
-        if [ ! -f "$reactor_dir/$exe_name" ]; then
+        if [[ -z "$reactor_dir" || ! -f "$reactor_dir/$exe_name" ]]; then
           echo "Installing latest .NET Reactor version..."
           
-          extract_dir="dotnet_reactor_${os_name}_latest"
-          download_url="https://raw.githubusercontent.com/eziriz/ReactorAction/main/versions/${os_name}_latest.zip"
+          cd -- "${RUNNER_TEMP:?}"
+          work_dir="$(mktemp -d ./dotnet-reactor.XXXXXXXX)"
+          cd -- "$work_dir"
+          trap 'rm -f dotNetReactor.zip' EXIT
+
+          package="${os_name}_latest"
+          if [[ "$RUNNER_ARCH" == "ARM64" && "$os_name" != "windows" ]]; then
+            package+="_arm64"
+          fi
+          extract_dir="dotnet_reactor_${package}"
+          download_url="https://raw.githubusercontent.com/eziriz/ReactorAction/main/versions/${package}.zip"
           
           echo "Downloading .NET Reactor ($download_url)..."
-          curl -L $download_url -o dotNetReactor.zip || { echo "Download failed"; exit 1; }
+          curl -fsSL "$download_url" -o dotNetReactor.zip || { echo "Download failed"; exit 1; }
 
           echo "Unzipping .NET Reactor to ${extract_dir}..."
           if [ "${{ runner.os }}" = "Windows" ]; then
@@ -47,7 +56,8 @@ runs:
             unzip dotNetReactor.zip -d ${extract_dir} || { echo "Unzip failed"; exit 1; }
           fi
           
-          echo "DOTNETREACTORROOT=$PWD/${extract_dir}" >> $GITHUB_ENV          
+          test -s "$extract_dir/$exe_name" || { echo "Missing $exe_name in $package.zip"; exit 1; }
+          echo "DOTNETREACTORROOT=$PWD/${extract_dir}" >> "$GITHUB_ENV"
         fi
       shell: bash
 
